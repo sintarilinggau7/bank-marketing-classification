@@ -19,7 +19,7 @@ from sklearn.pipeline import make_pipeline
 JUDUL = "Prediksi Langganan Deposito Nasabah Bank"
 LABEL_TUGAS = "TUGAS MACHINE LEARNING · KLASIFIKASI"
 ANGGOTA = [
-    ("Putra Tri Mei data syukurin zalukhu", "241011403267"),
+    ("Putra Tri Mei Data Syukurin Zalukhu", "- 241011403267"),
     ("Andhika Ahmad Sadewa", "241011402085"),
     ("Sintari", "241011400677"),
 ]
@@ -158,7 +158,7 @@ def tentang():
     with c2:
         st.markdown("**Statistik numerik**")
         st.dataframe(df.describe().T, use_container_width=True)
-    unk = {c: int((df[c] == "unknown").sum()) for c in df.select_dtypes("object")}
+    unk = {c: int((df[c] == "unknown").sum()) for c in df.select_dtypes(exclude="number")}
     unk = {k: v for k, v in unk.items() if v}
     if unk:
         st.markdown("**Nilai `unknown` (dianggap kategori tersendiri)**")
@@ -170,7 +170,7 @@ def eda():
     st.title("Eksplorasi Data (EDA)")
     t1, t2, t3 = st.tabs(["Distribusi numerik", "Kategori vs target", "Korelasi"])
     num = [c for c in df.select_dtypes("number").columns if c != "target"]
-    cat = list(df.select_dtypes("object").columns)
+    cat = list(df.select_dtypes(exclude="number").columns)
     with t1:
         col = st.selectbox("Kolom numerik", num)
         st.plotly_chart(px.histogram(df, x=col, color=df["target"].map({0: "no", 1: "yes"}),
@@ -236,29 +236,31 @@ def prediksi():
     drop = st.session_state.get("drop_dur", True)
     res = train(df, "Random Forest", drop)
     feats = feature_cols(df, drop)
-    default = {c: (df[c].median() if df[c].dtype != "object" else df[c].mode()[0]) for c in feats}
+    st.caption("Isi data nasabah. Kolom form mengikuti kolom pada dataset yang dipakai.")
+    row = {}
     with st.form("form"):
-        c1, c2, c3 = st.columns(3)
-        row = dict(default)
-        row["age"] = c1.slider("Usia", 18, 95, 40)
-        row["job"] = c2.selectbox("Pekerjaan", sorted(df["job"].unique()))
-        row["marital"] = c3.selectbox("Status", sorted(df["marital"].unique()))
-        row["education"] = c1.selectbox("Pendidikan", sorted(df["education"].unique()))
-        row["balance"] = c2.number_input("Saldo", value=int(df["balance"].median()))
-        row["housing"] = c3.selectbox("KPR", sorted(df["housing"].unique()))
-        row["loan"] = c1.selectbox("Pinjaman pribadi", sorted(df["loan"].unique()))
-        row["contact"] = c2.selectbox("Kontak", sorted(df["contact"].unique()))
-        row["campaign"] = c3.number_input("Jumlah kontak kampanye ini", 1, 60, 2)
-        row["previous"] = c1.number_input("Kontak sebelumnya", 0, 60, 0)
-        row["poutcome"] = c2.selectbox("Hasil kampanye sebelumnya", sorted(df["poutcome"].unique()))
-        if "duration" in feats:
-            row["duration"] = c3.number_input("Durasi telepon (detik)", 0, 5000, 200)
+        cols = st.columns(3)
+        for i, c in enumerate(feats):
+            box = cols[i % 3]
+            if pd.api.types.is_numeric_dtype(df[c]):
+                lo, hi = float(df[c].min()), float(df[c].max())
+                med = float(df[c].median())
+                if pd.api.types.is_integer_dtype(df[c]):
+                    row[c] = box.number_input(c, int(lo), int(hi), int(med), step=1, key=f"f_{c}")
+                else:
+                    row[c] = box.number_input(c, lo, hi, med, key=f"f_{c}")
+            else:
+                opts = sorted(df[c].dropna().unique())
+                row[c] = box.selectbox(c, opts, index=opts.index(df[c].mode()[0]), key=f"f_{c}")
         go = st.form_submit_button("Prediksi")
     if go:
         x = pd.get_dummies(pd.DataFrame([row])).reindex(columns=res["columns"], fill_value=0)
         p = res["model"].predict_proba(x)[0, 1]
         st.markdown(kpi("PELUANG BERLANGGANAN", f"{p * 100:.1f}%"), unsafe_allow_html=True)
-        st.success("Diprediksi BERLANGGANAN") if p >= .5 else st.info("Diprediksi TIDAK berlangganan")
+        if p >= .5:
+            st.success("Diprediksi BERLANGGANAN")
+        else:
+            st.info("Diprediksi TIDAK berlangganan")
 
 
 def kesimpulan():
